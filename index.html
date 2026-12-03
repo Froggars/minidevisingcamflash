@@ -216,7 +216,7 @@ document.addEventListener('visibilitychange', async () => {
 });
 
 /* ---------- MultiPlay link (via ntfy.sh) ---------- */
-const TOPIC = 'YOUR-TOPIC-HERE';   // must match bridge.ps1 exactly
+const TOPIC = 'mini_devising_papz_flash';   // must match bridge.ps1 exactly
 const es = new EventSource('https://ntfy.sh/' + TOPIC + '/sse');
 es.onopen  = () => { $('link').textContent = 'MultiPlay: linked'; $('link').classList.add('ok'); };
 es.onerror = () => { $('link').textContent = 'MultiPlay: reconnecting…'; $('link').classList.remove('ok'); };

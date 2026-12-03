@@ -242,6 +242,19 @@ $('allBtn').addEventListener('click', async () => {
   sendAll(allOn ? 'stop' : 'start');
 });
 
+/* Remote screen modes (blackout and camera view can't both be on) */
+async function setBlackout(on) {
+  const b = document.body.classList;
+  if (on) { b.remove('cam'); b.add('black'); await keepAwake(); }
+  else b.remove('black');
+}
+
+async function setCamera(on) {
+  const b = document.body.classList;
+  if (on) { b.remove('black'); await ensureCamera(); await keepAwake(); b.add('cam'); }
+  else b.remove('cam');
+}
+
 const es = new EventSource('https://ntfy.sh/' + TOPIC + '/sse');
 es.onopen  = () => { $('link').textContent = 'MultiPlay: linked'; $('link').classList.add('ok'); };
 es.onerror = () => { $('link').textContent = 'MultiPlay: reconnecting…'; $('link').classList.remove('ok'); };
@@ -254,6 +267,8 @@ es.onmessage = e => {
   else if (cmd === 'stop') { setAllBtn(false); stopShow(); }
   else if (cmd === 'burst') { ensureCamera().then(burst); }
   else if (cmd === 'intensity') $('intensity').value = Math.max(1, Math.min(10, +val));
+  else if (cmd === 'blackout') setBlackout(val === 'on');
+  else if (cmd === 'camera') setCamera(val === 'on');
 };
 </script>
 </body>

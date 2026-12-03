@@ -25,6 +25,8 @@
   .checks label { display: flex; align-items: center; gap: 6px; }
   input[type=range] { width: 170px; }
   #status { font-size: 13px; color: #999; min-height: 1.2em; margin: 0; }
+  #link { font-size: 13px; margin: 0; color: #c66; }
+  #link.ok { color: #6c6; }
   #warn { font-size: 11px; color: #777; max-width: 320px; margin: 0; }
 
   /* Flash layer sits on top of everything (including blackout) but ignores touches */
@@ -63,7 +65,8 @@
     <button id="blackBtn">BLACKOUT</button>
   </div>
 
-  <p id="status">Tap start and allow camera access (needed for the torch).</p>
+  <p id="link">MultiPlay: not linked</p>
+  <p id="status">Tap START then STOP once to arm the torch before the show.</p>
   <p id="warn">Contains rapid flashing light. Not suitable for people with photosensitive epilepsy.</p>
 </div>
 <div id="flash"></div>
@@ -75,7 +78,7 @@ const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const rand = (a, b) => a + Math.random() * (b - a);
 
-let track = null, torchOK = false, running = false, wakeLock = null;
+let track = null, torchOK = false, running = false, wakeLock = null, gen = 0;
 
 /* ---------- Camera + torch ---------- */
 async function setupTorch() {
@@ -125,11 +128,20 @@ function burstSize() {
   return Math.floor(rand(4, 7)); // occasional frenzy
 }
 
-async function loop() {
+async function burst() {
+  const shots = burstSize();
+  for (let i = 0; i < shots; i++) {
+    await pop();
+    if (i < shots - 1) await sleep(rand(70, 220));
+  }
+}
+
+async function loop(myGen) {
+  const live = () => running && myGen === gen;
   await sleep(rand(0, 1500)); // stagger so phones never start together
-  while (running) {
+  while (live()) {
     const shots = burstSize();
-    for (let i = 0; i < shots && running; i++) {
+    for (let i = 0; i < shots && live(); i++) {
       await pop();
       if (i < shots - 1) await sleep(rand(70, 220));
     }
@@ -137,8 +149,7 @@ async function loop() {
     const maxGap = 4000 - k * 350;       // 3650ms down to 500ms
     await sleep(rand(150, maxGap));
   }
-  $('flash').style.opacity = 0;
-  await setTorch(false);
+  if (!running) { $('flash').style.opacity = 0; await setTorch(false); }
 }
 
 async function keepAwake() {
@@ -147,22 +158,28 @@ async function keepAwake() {
   } catch (e) {}
 }
 
-/* ---------- Controls ---------- */
-$('go').addEventListener('click', async () => {
-  if (running) {
-    running = false;
-    $('go').textContent = 'START';
-    $('go').classList.remove('on');
-    if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
-    return;
-  }
+async function startShow() {
+  if (running) return;
   await ensureCamera();
   await keepAwake();
   running = true;
+  gen++;
   $('go').textContent = 'STOP';
   $('go').classList.add('on');
-  loop();
-});
+  loop(gen);
+}
+
+function stopShow() {
+  running = false;
+  gen++;
+  $('go').textContent = 'START';
+  $('go').classList.remove('on');
+  $('flash').style.opacity = 0;
+  setTorch(false);
+}
+
+/* ---------- Controls ---------- */
+$('go').addEventListener('click', () => running ? stopShow() : startShow());
 
 $('torch').addEventListener('change', () => { if (!$('torch').checked) setTorch(false); });
 
@@ -197,6 +214,22 @@ document.addEventListener('visibilitychange', async () => {
     }
   }
 });
+
+/* ---------- MultiPlay link (via ntfy.sh) ---------- */
+const TOPIC = 'YOUR-TOPIC-HERE';   // must match bridge.ps1 exactly
+const es = new EventSource('https://ntfy.sh/' + TOPIC + '/sse');
+es.onopen  = () => { $('link').textContent = 'MultiPlay: linked'; $('link').classList.add('ok'); };
+es.onerror = () => { $('link').textContent = 'MultiPlay: reconnecting…'; $('link').classList.remove('ok'); };
+es.onmessage = e => {
+  let m; try { m = JSON.parse(e.data); } catch (_) { return; }
+  if (m.event !== 'message') return;
+  if (Date.now() / 1000 - m.time > 10) return;   // ignore stale cues replayed after a reconnect
+  const [cmd, val] = String(m.message).trim().split(' ');
+  if (cmd === 'start') startShow();
+  else if (cmd === 'stop') stopShow();
+  else if (cmd === 'burst') { ensureCamera().then(burst); }
+  else if (cmd === 'intensity') $('intensity').value = Math.max(1, Math.min(10, +val));
+};
 </script>
 </body>
 </html>

@@ -16,8 +16,9 @@
   #go { width: 160px; height: 160px; border-radius: 50%; border: 3px solid #fff;
     background: #111; color: #fff; font-size: 24px; font-weight: 700; }
   #go.on { background: #c00; border-color: #f55; }
-  #camBtn, #blackBtn { padding: 12px 22px; border-radius: 24px; border: 2px solid #888;
+  #camBtn, #blackBtn, #allBtn { padding: 12px 22px; border-radius: 24px; border: 2px solid #888;
     background: #111; color: #fff; font-size: 16px; font-weight: 600; }
+  #allBtn.on { background: #c00; border-color: #f55; }
   .btnrow { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
   .row { display: grid; grid-template-columns: 110px 170px; align-items: center;
     gap: 10px; font-size: 15px; text-align: left; }
@@ -63,6 +64,7 @@
   <div class="btnrow">
     <button id="camBtn">CAMERA VIEW</button>
     <button id="blackBtn">BLACKOUT</button>
+    <button id="allBtn">ALL START</button>
   </div>
 
   <p id="link">MultiPlay: not linked</p>
@@ -215,8 +217,31 @@ document.addEventListener('visibilitychange', async () => {
   }
 });
 
-/* ---------- MultiPlay link (via ntfy.sh) ---------- */
-const TOPIC = 'mini_devising_papz_flash';   // must match bridge.ps1 exactly
+/* ---------- MultiPlay link + ALL button (via ntfy.sh) ---------- */
+const TOPIC = 'YOUR-TOPIC-HERE';   // must match bridge.ps1 exactly
+
+let allOn = false;
+function setAllBtn(on) {
+  allOn = on;
+  $('allBtn').textContent = on ? 'ALL STOP' : 'ALL START';
+  $('allBtn').classList.toggle('on', on);
+}
+
+async function sendAll(cmd) {
+  try {
+    const r = await fetch('https://ntfy.sh/' + TOPIC, { method: 'POST', body: cmd });
+    if (!r.ok) throw new Error('error ' + r.status);
+    $('status').textContent = 'Sent "' + cmd + '" to all devices.';
+  } catch (e) {
+    $('status').textContent = 'Could not reach other devices (' + e.message + '). Check internet.';
+  }
+}
+
+$('allBtn').addEventListener('click', async () => {
+  if (!allOn) await ensureCamera();   // arm this phone's torch while we have a tap
+  sendAll(allOn ? 'stop' : 'start');
+});
+
 const es = new EventSource('https://ntfy.sh/' + TOPIC + '/sse');
 es.onopen  = () => { $('link').textContent = 'MultiPlay: linked'; $('link').classList.add('ok'); };
 es.onerror = () => { $('link').textContent = 'MultiPlay: reconnecting…'; $('link').classList.remove('ok'); };
@@ -225,8 +250,8 @@ es.onmessage = e => {
   if (m.event !== 'message') return;
   if (Date.now() / 1000 - m.time > 10) return;   // ignore stale cues replayed after a reconnect
   const [cmd, val] = String(m.message).trim().split(' ');
-  if (cmd === 'start') startShow();
-  else if (cmd === 'stop') stopShow();
+  if (cmd === 'start') { setAllBtn(true); startShow(); }
+  else if (cmd === 'stop') { setAllBtn(false); stopShow(); }
   else if (cmd === 'burst') { ensureCamera().then(burst); }
   else if (cmd === 'intensity') $('intensity').value = Math.max(1, Math.min(10, +val));
 };

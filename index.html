@@ -106,17 +106,21 @@ async function ensureCamera() {
   if (!track || track.readyState === 'ended') await setupTorch();
 }
 
-async function setTorch(on) {
+// allow: whether the torch may light this time (defaults to the Torch tick box)
+async function setTorch(on, allow) {
   if (!track || !torchOK || track.readyState === 'ended') return;
-  if (on && !$('torch').checked) return;
+  if (on && !(allow === undefined ? $('torch').checked : allow)) return;
   try { await track.applyConstraints({ advanced: [{ torch: on }] }); } catch (e) {}
 }
 
 /* ---------- Flash engine ---------- */
-async function pop() {
+// target: 'screen', 'torch', 'both', or nothing = use the tick boxes
+async function pop(target) {
+  const useScreen = target ? target !== 'torch'  : $('screen').checked;
+  const useTorch  = target ? target !== 'screen' : $('torch').checked;
   const len = rand(40, 90);
-  if ($('screen').checked) $('flash').style.opacity = +$('bright').value / 100;
-  await setTorch(true);
+  if (useScreen) $('flash').style.opacity = +$('bright').value / 100;
+  await setTorch(true, useTorch);
   await sleep(len);
   $('flash').style.opacity = 0;
   await setTorch(false);
@@ -130,10 +134,10 @@ function burstSize() {
   return Math.floor(rand(4, 7)); // occasional frenzy
 }
 
-async function burst() {
+async function burst(target) {
   const shots = burstSize();
   for (let i = 0; i < shots; i++) {
-    await pop();
+    await pop(target);
     if (i < shots - 1) await sleep(rand(70, 220));
   }
 }
@@ -178,6 +182,21 @@ function stopShow() {
   $('go').classList.remove('on');
   $('flash').style.opacity = 0;
   setTorch(false);
+}
+
+// Set the tick boxes from a target ('screen', 'torch' or 'both')
+function applyTarget(target) {
+  if (!['screen', 'torch', 'both'].includes(target)) target = 'both';
+  $('screen').checked = target !== 'torch';
+  $('torch').checked  = target !== 'screen';
+  if (!$('torch').checked) setTorch(false);
+  if (!$('screen').checked) $('flash').style.opacity = 0;
+}
+
+// The target that matches this phone's current tick boxes
+function currentTarget() {
+  const s = $('screen').checked, t = $('torch').checked;
+  return s && !t ? 'screen' : t && !s ? 'torch' : 'both';
 }
 
 /* ---------- Controls ---------- */
@@ -239,7 +258,7 @@ async function sendAll(cmd) {
 
 $('allBtn').addEventListener('click', async () => {
   if (!allOn) await ensureCamera();   // arm this phone's torch while we have a tap
-  sendAll(allOn ? 'stop' : 'start');
+  sendAll(allOn ? 'stop' : 'start ' + currentTarget());
 });
 
 /* Remote screen modes (blackout and camera view can't both be on) */
@@ -263,9 +282,9 @@ es.onmessage = e => {
   if (m.event !== 'message') return;
   if (Date.now() / 1000 - m.time > 10) return;   // ignore stale cues replayed after a reconnect
   const [cmd, val] = String(m.message).trim().split(' ');
-  if (cmd === 'start') { setAllBtn(true); startShow(); }
+  if (cmd === 'start') { applyTarget(val); setAllBtn(true); startShow(); }
   else if (cmd === 'stop') { setAllBtn(false); stopShow(); }
-  else if (cmd === 'burst') { ensureCamera().then(burst); }
+  else if (cmd === 'burst') { ensureCamera().then(() => burst(val || 'both')); }
   else if (cmd === 'intensity') $('intensity').value = Math.max(1, Math.min(10, +val));
   else if (cmd === 'blackout') setBlackout(val === 'on');
   else if (cmd === 'camera') setCamera(val === 'on');
